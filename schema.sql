@@ -6,13 +6,32 @@
 -- ============================================================================
 
 -- Tabelle für die öffentliche, dauerhafte Top-10-Bestenliste.
--- Pro Benutzername existiert genau ein Eintrag: die persönliche Bestzeit.
+-- Ein Nutzer kann mehrfach vertreten sein (z. B. Platz 1, 2 und 3 mit
+-- unterschiedlichen guten Zeiten) — deshalb ist "id" der Primary Key und
+-- nicht "username". submit_score() sorgt dafür, dass dauerhaft nur die
+-- global 10 besten Zeiten in der Tabelle bleiben.
 create table if not exists public.leaderboard (
-  username    text primary key check (char_length(username) between 1 and 20),
+  id          bigint generated always as identity primary key,
+  username    text not null check (char_length(username) between 1 and 20),
   name_style  text not null default 'ice',
   best_ms     integer not null check (best_ms > 0),
   updated_at  timestamptz not null default now()
 );
+
+-- Migration für bereits bestehende Installationen (dort war "username" bisher
+-- der Primary Key → nur ein Eintrag pro Nutzer möglich). Idempotent, kann
+-- gefahrlos erneut ausgeführt werden; bestehende Daten bleiben erhalten.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'leaderboard' and column_name = 'id'
+  ) then
+    alter table public.leaderboard add column id bigint generated always as identity;
+    alter table public.leaderboard drop constraint leaderboard_pkey;
+    alter table public.leaderboard add primary key (id);
+  end if;
+end $$;
 
 -- Row Level Security aktivieren.
 alter table public.leaderboard enable row level security;
@@ -25,8 +44,9 @@ create policy "Bestenliste ist öffentlich lesbar"
   using (true);
 
 -- Direktes Schreiben über die Tabelle ist NICHT erlaubt – ausschließlich über die
--- untenstehende RPC-Funktion, die serverseitig prüft, ob die neue Zeit besser ist.
--- (Es gibt bewusst kein Passwort/Auth-System — daher schützt die Funktion die Integrität der Daten.)
+-- untenstehende RPC-Funktion, die serverseitig validiert und die Tabelle auf die
+-- Top 10 begrenzt. (Es gibt bewusst kein Passwort/Auth-System — daher schützt die
+-- Funktion die Integrität der Daten.)
 
 -- ============================================================================
 -- Admin-Funktionen
@@ -44,9 +64,11 @@ alter table public.banned_usernames enable row level security;
 -- läuft ausschließlich über die unten stehenden SECURITY DEFINER Funktionen.
 revoke all on public.banned_usernames from anon, authenticated;
 
--- Funktion: nimmt eine neue Zeit entgegen und speichert sie nur, wenn sie besser ist
--- als die bisherige Zeit des Nutzers (oder wenn noch kein Eintrag existiert).
--- Gebannte Benutzernamen werden abgelehnt.
+-- Funktion: nimmt eine neue Zeit entgegen und trägt sie als eigenen Eintrag in
+-- die Bestenliste ein (derselbe Nutzer kann so mehrfach vertreten sein, z. B.
+-- auf Platz 1, 2 und 3). Danach werden alle Einträge außerhalb der global 10
+-- besten Zeiten wieder entfernt, damit die Tabelle klein bleibt und immer nur
+-- die Top 10 zeigt. Gebannte Benutzernamen werden abgelehnt.
 create or replace function public.submit_score(
   p_username text,
   p_style text,
@@ -69,22 +91,21 @@ begin
   end if;
 
   insert into public.leaderboard (username, name_style, best_ms, updated_at)
-  values (trim(p_username), coalesce(p_style, 'ice'), p_ms, now())
-  on conflict (username)
-  do update set
-    best_ms = excluded.best_ms,
-    name_style = excluded.name_style,
-    updated_at = now()
-  where public.leaderboard.best_ms > excluded.best_ms;
+  values (trim(p_username), coalesce(p_style, 'ice'), p_ms, now());
+
+  delete from public.leaderboard
+  where id not in (
+    select id from public.leaderboard order by best_ms asc limit 10
+  );
 end;
 $$;
 
--- Funktion: entfernt den eigenen Eintrag aus der Bestenliste (z. B. wenn der
--- Nutzer im Client seine lokale Bestzeit löscht). Es wird bewusst NUR anhand
--- des Benutzernamens gelöscht, ohne Admin-Schlüssel — analog zu submit_score,
--- das ebenfalls ohne echtes Auth-System nur den Benutzernamen als Identität
--- verwendet. Ein gesperrter Benutzername darf trotzdem seinen eigenen (bereits
--- vorhandenen) Eintrag entfernen.
+-- Funktion: entfernt ALLE eigenen Einträge aus der Bestenliste (z. B. wenn der
+-- Nutzer im Client seine lokale Bestzeit löscht) — ein Nutzer kann ja mehrfach
+-- vertreten sein. Es wird bewusst NUR anhand des Benutzernamens gelöscht, ohne
+-- Admin-Schlüssel — analog zu submit_score, das ebenfalls ohne echtes
+-- Auth-System nur den Benutzernamen als Identität verwendet. Ein gesperrter
+-- Benutzername darf trotzdem seine eigenen (bereits vorhandenen) Einträge entfernen.
 create or replace function public.remove_own_score(p_username text)
 returns void
 language plpgsql
@@ -106,6 +127,8 @@ $$;
 -- einfache Hürde gegen zufällige Nutzer – kein echter Schutz gegen jemanden, der
 -- gezielt den Quelltext ausliest. Das entspricht dem bewussten "kein Passwort-
 -- System"-Ansatz des restlichen Projekts.
+-- Entfernt ALLE Bestenlisten-Einträge dieses Benutzernamens (ein Nutzer kann
+-- mehrfach vertreten sein).
 create or replace function public.admin_remove_entry(p_admin_key text, p_username text)
 returns void
 language plpgsql

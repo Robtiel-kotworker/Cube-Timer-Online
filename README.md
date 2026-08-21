@@ -14,9 +14,10 @@ sie bequem in einem Rutsch hochladen kannst.
 
 > **Wichtig, falls du dein bestehendes Supabase-Projekt weiterverwendest:** `schema.sql`
 > wurde um den Admin-Modus erweitert (neue Tabelle `banned_usernames` sowie die Funktionen
-> `admin_remove_entry`, `admin_ban_username`, `admin_reset_leaderboard`). Öffne die Datei
-> auf github.com in der „Raw“-Ansicht, kopiere den **gesamten Inhalt** erneut und führe ihn
-> im Supabase SQL-Editor aus (siehe Schritt 5) – bestehende Daten bleiben dabei erhalten.
+> `admin_remove_entry`, `admin_ban_username`, `admin_reset_leaderboard`) und erlaubt jetzt
+> mehrere Bestenlisten-Plätze pro Nutzer (siehe Schritt 11). Öffne die Datei auf github.com
+> in der „Raw“-Ansicht, kopiere den **gesamten Inhalt** erneut und führe ihn im Supabase
+> SQL-Editor aus (siehe Schritt 5) – bestehende Daten bleiben dabei erhalten.
 
 ---
 
@@ -183,6 +184,10 @@ ganz ohne Safari-Oberfläche drumherum.
 3. Öffne links oben 🏆 → Tab **„Top 10“**. Deine Zeit sollte erscheinen.
 4. Öffne die Adresse zusätzlich in einem **privaten Safari-Tab** (oder auf einem anderen Gerät) — die Zeit sollte dort ebenfalls sichtbar sein, da sie zentral in Supabase gespeichert ist.
 
+> **Mehrfache Platzierungen:** Es zählen die global 10 besten jemals bestätigten Zeiten —
+> nicht nur die persönliche Bestzeit pro Nutzer. Hat ein Nutzer mehrere sehr gute Zeiten,
+> kann derselbe Name also z. B. gleichzeitig auf Platz 1, 2 und 3 stehen.
+
 ---
 
 ## 12. Prüfen, dass Cheat-Erkennung, Sperre und Kontakt-E-Mail funktionieren
@@ -201,8 +206,8 @@ ganz ohne Safari-Oberfläche drumherum.
 1. Tippe auf **„Einloggen“** und gib statt eines Spielernamens exakt `Adminregelt` ein, dann „Bestätigen“.
 2. Im Header erscheint jetzt „🛡 Admin-Modus“ statt eines Spielernamens.
 3. Öffne 🏆 → Tab **„Top 10“**. Tippe auf einen Eintrag → es öffnet sich ein Fenster mit der Statistik dieses Nutzers und den Buttons **„Ban“** (rot/giftgrün) und **„Reset Stats“**.
-   - **„Reset Stats“** entfernt nur den aktuellen Bestenlisten-Eintrag — der Nutzer kann sich später erneut eintragen.
-   - **„Ban“** entfernt den Eintrag zusätzlich dauerhaft und verhindert, dass dieser Benutzername erneut eine Zeit einreichen kann.
+   - **„Reset Stats“** entfernt alle Bestenlisten-Einträge dieses Nutzers (auch falls er mehrfach platziert ist) — der Nutzer kann sich später erneut eintragen.
+   - **„Ban“** entfernt alle Einträge zusätzlich dauerhaft und verhindert, dass dieser Benutzername erneut eine Zeit einreichen kann.
 4. Tippe stattdessen **3× schnell hintereinander** auf einen Eintrag — er wird sofort ohne Zwischenfenster aus der Bestenliste entfernt (identisch zu „Reset Stats“).
 5. Unterhalb der Liste steht der Button **„Bestenliste komplett zurücksetzen“** — er fragt vorher noch einmal nach und entfernt danach alle Einträge.
 6. Warte im Admin-Modus 3 Minuten (zum Testen kannst du in `app.js` `ADMIN_IDLE_INTERVAL_MS` kurzzeitig verkleinern) — es erscheint das Fenster „Noch da?“ mit einem 15-Sekunden-Countdown und dem Button „Ja“. Drückst du ihn, läuft der 3-Minuten-Zyklus erneut. Reagierst du nicht, wirst du automatisch aus dem Admin-Modus ausgeloggt.
@@ -257,7 +262,7 @@ ganz ohne Safari-Oberfläche drumherum.
 - **Halten:** Bildschirm berühren → Fläche färbt sich gelb.
 - **Loslassen:** Timer startet, große Ziffern füllen den Bildschirm, Kopfbereich verschwindet.
 - **Erneutes Antippen:** Timer stoppt, Zeit sowie Abstand zur persönlichen Bestzeit werden angezeigt (grün = schneller, rot = langsamer).
-- **Bestätigen:** Zeit wird lokal in der persönlichen Statistik gespeichert; bei eingeloggten Nutzern zusätzlich an die öffentliche Bestenliste übermittelt (nur falls neue persönliche Bestzeit und Zeit 55 Sekunden oder mehr, siehe Cheat-Erkennung unten).
+- **Bestätigen:** Zeit wird lokal in der persönlichen Statistik gespeichert; bei eingeloggten Nutzern zusätzlich an die öffentliche Bestenliste übermittelt (sofern die Zeit 55 Sekunden oder mehr beträgt, siehe Cheat-Erkennung unten). Dort zählen nur die global 10 besten jemals eingereichten Zeiten — auch mehrere eigene Zeiten können gleichzeitig darunter sein.
 - **Verwerfen:** Zeit wird verworfen, ohne gespeichert zu werden.
 
 ## Hinweis zu „Login“

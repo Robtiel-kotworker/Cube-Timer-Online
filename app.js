@@ -383,102 +383,78 @@ function useLeaderboard() {
     }
     setLoading(true);
     setError(null);
-    const { data, error: dbError } = await supabase
-      .from('leaderboard')
-      .select('username, name_style, best_ms, updated_at')
-      .order('best_ms', { ascending: true })
-      .limit(10);
+    try {
+      const { data, error: dbError } = await supabase
+        .from('leaderboard')
+        .select('id, username, name_style, best_ms, updated_at')
+        .order('best_ms', { ascending: true })
+        .limit(10);
 
-    if (dbError) setError(dbError.message);
-    else setEntries(data ?? []);
-    setLoading(false);
+      if (dbError) setError(dbError.message);
+      else setEntries(data ?? []);
+    } catch (err) {
+      setError(err?.message || 'Bestenliste konnte nicht geladen werden.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const submitScore = useCallback(
-    async (username, nameStyle, ms) => {
+  // Führt eine schreibende RPC-Funktion aus und lädt die Bestenliste danach neu.
+  // Fängt auch Netzwerk-/Verbindungsfehler ab, damit nie ein unbehandelter
+  // Fehler (z. B. ein TypeError bei einem fehlgeschlagenen Request) den
+  // restlichen Ablauf der App unterbricht.
+  const callRpc = useCallback(
+    async (fnName, params) => {
       if (!isSupabaseConfigured) {
         return { ok: false, message: 'Keine Datenbankverbindung konfiguriert.' };
       }
-      const { error: rpcError } = await supabase.rpc('submit_score', {
-        p_username: username,
-        p_style: nameStyle,
-        p_ms: Math.round(ms)
-      });
-      if (rpcError) return { ok: false, message: rpcError.message };
-      await refresh();
-      return { ok: true, message: null };
+      try {
+        const { error: rpcError } = await supabase.rpc(fnName, params);
+        if (rpcError) return { ok: false, message: rpcError.message };
+        await refresh();
+        return { ok: true, message: null };
+      } catch (err) {
+        return { ok: false, message: err?.message || 'Verbindung zur Bestenliste fehlgeschlagen.' };
+      }
     },
     [refresh]
   );
 
-  // Admin: einzelnen Eintrag aus der Bestenliste entfernen (Reset Stats /
-  // Schnell-Löschen per Dreifachklick).
+  const submitScore = useCallback(
+    (username, nameStyle, ms) =>
+      callRpc('submit_score', { p_username: username, p_style: nameStyle, p_ms: Math.round(ms) }),
+    [callRpc]
+  );
+
+  // Admin: alle Einträge eines Benutzernamens aus der Bestenliste entfernen
+  // (Reset Stats / Schnell-Löschen per Dreifachklick).
   const adminRemoveEntry = useCallback(
-    async (username) => {
-      if (!isSupabaseConfigured) {
-        return { ok: false, message: 'Keine Datenbankverbindung konfiguriert.' };
-      }
-      const { error: rpcError } = await supabase.rpc('admin_remove_entry', {
-        p_admin_key: ADMIN_TRIGGER,
-        p_username: username
-      });
-      if (rpcError) return { ok: false, message: rpcError.message };
-      await refresh();
-      return { ok: true, message: null };
-    },
-    [refresh]
+    (username) => callRpc('admin_remove_entry', { p_admin_key: ADMIN_TRIGGER, p_username: username }),
+    [callRpc]
   );
 
   // Admin: kompletten Benutzernamen sperren (verhindert künftige Einreichungen)
   // und ihn zugleich aus der Bestenliste entfernen.
   const adminBanUsername = useCallback(
-    async (username) => {
-      if (!isSupabaseConfigured) {
-        return { ok: false, message: 'Keine Datenbankverbindung konfiguriert.' };
-      }
-      const { error: rpcError } = await supabase.rpc('admin_ban_username', {
-        p_admin_key: ADMIN_TRIGGER,
-        p_username: username
-      });
-      if (rpcError) return { ok: false, message: rpcError.message };
-      await refresh();
-      return { ok: true, message: null };
-    },
-    [refresh]
+    (username) => callRpc('admin_ban_username', { p_admin_key: ADMIN_TRIGGER, p_username: username }),
+    [callRpc]
   );
 
   // Admin: komplette Bestenliste leeren.
-  const adminResetAll = useCallback(async () => {
-    if (!isSupabaseConfigured) {
-      return { ok: false, message: 'Keine Datenbankverbindung konfiguriert.' };
-    }
-    const { error: rpcError } = await supabase.rpc('admin_reset_leaderboard', {
-      p_admin_key: ADMIN_TRIGGER
-    });
-    if (rpcError) return { ok: false, message: rpcError.message };
-    await refresh();
-    return { ok: true, message: null };
-  }, [refresh]);
+  const adminResetAll = useCallback(
+    () => callRpc('admin_reset_leaderboard', { p_admin_key: ADMIN_TRIGGER }),
+    [callRpc]
+  );
 
-  // Entfernt den eigenen Eintrag aus der Bestenliste, z. B. wenn der Nutzer
+  // Entfernt alle eigenen Einträge aus der Bestenliste, z. B. wenn der Nutzer
   // im Tab „Meine Statistik“ seine lokale Bestzeit löscht.
   const removeOwnScore = useCallback(
-    async (username) => {
-      if (!isSupabaseConfigured) {
-        return { ok: false, message: 'Keine Datenbankverbindung konfiguriert.' };
-      }
-      const { error: rpcError } = await supabase.rpc('remove_own_score', {
-        p_username: username
-      });
-      if (rpcError) return { ok: false, message: rpcError.message };
-      await refresh();
-      return { ok: true, message: null };
-    },
-    [refresh]
+    (username) => callRpc('remove_own_score', { p_username: username }),
+    [callRpc]
   );
 
   return { entries, loading, error, submitScore, removeOwnScore, adminRemoveEntry, adminBanUsername, adminResetAll };
@@ -977,7 +953,7 @@ function LeaderboardPanel({
             ${!error && !loading && entries.length === 0 && html`<p class="text-muted text-sm">Noch keine Einträge. Sei die/der Erste!</p>`}
             ${entries.map((entry, i) => html`
               <${LeaderboardRow}
-                key=${entry.username}
+                key=${entry.id}
                 entry=${entry}
                 index=${i}
                 timeFormat=${timeFormat}
